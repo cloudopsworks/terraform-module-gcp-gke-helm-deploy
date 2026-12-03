@@ -3,8 +3,7 @@
   ** 
   ** This file was automatically generated. 
   ** 1) Make all changes to `README.yaml` 
-  ** 2) Run `make init` (you only need to do this once)
-  ** 3) Run`make readme` to rebuild this file. 
+  ** 2) Run `tronador readme build` to rebuild this file.
   -->
 [![README Header][readme_header_img]][readme_header_link]
 
@@ -42,6 +41,63 @@ We have [*lots of terraform modules*][terraform_modules] that are Open Source an
 
 
 
+## Usage
+
+
+**IMPORTANT:** The `master` branch is used in `source` just as an example. In your code, do not pin to `master` because there may be breaking changes between releases.
+Instead pin to the release tag (e.g. `?ref=vX.Y.Z`) of one of our [latest releases](https://github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy/releases).
+
+
+### External Secrets Operator on GKE
+
+Install External Secrets Operator and its `external-secrets.io/v1` CRDs before
+planning the deployment. Configure the operator identity to read the named
+Google Secret Manager secrets (prefer secret-level `roles/secretmanager.secretAccessor`
+grants). The application module does not install ESO, create a Kubernetes service
+account, create GCP secrets, or grant IAM permissions.
+
+For new deployments, configure explicit name-based mappings. ESO reads the
+payload at runtime; Terraform/OpenTofu only receives secret names and optional
+metadata. Configure `secrets` in module inputs (`gcp` in Blueprint's Kubernetes
+deployment YAML):
+
+```yaml
+secrets:
+  external_secrets:
+    enabled: true
+    store_name: shared-gcpsm
+    store_kind: ClusterSecretStore # Use SecretStore (default) for a namespaced store.
+    data:
+      - secret_key: DB_PASSWORD
+        remote_key: payments-prod-database
+        property: password # Optional JSON field; omit for the entire payload.
+      - secret_key: API_TOKEN
+        remote_key: payments-prod-api-token
+        version: "7" # Optional version or alias; defaults to latest.
+```
+
+Use the plain Google Secret Manager secret ID (name), not a resource path. To
+have this module create a namespaced store instead, set `create_store: true`
+and omit `store_name` and `store_kind`. In explicit mode, the created store uses
+the Terraform Google provider's project and global Secret Manager by default (`location` is
+optional for regional secrets), and ESO's controller credentials unless
+`service_account_name` names an existing service account in the app namespace
+configured for GKE Workload Identity. For independently configured identity or
+cross-project access, configure a separate store and reference it by name.
+See the [ESO Google Secret Manager setup](https://external-secrets.io/latest/provider/google-secrets-manager/).
+
+Do not mix `external_secrets.data` with `secrets_path_filter`. Legacy
+`secrets_path_filter` remains a list of Google Secret Manager name filters and
+still requires Terraform to read payloads; it is not a state-safe alternative.
+Legacy discovery retains its existing filter, generated key, and SecretStore
+behavior. A short filter on a fully qualified Google Secret Manager name can
+produce a generated key containing `|`, which is not a valid Kubernetes
+Secret key. To migrate, remove the filter, set `secret_key` to a valid key your
+workload expects, and set `remote_key` to the short Google Secret Manager name. Rotating secrets previously read by Terraform may be needed
+because removing discovery does not purge historical state snapshots.
+Use the synced Kubernetes Secret for environment injection or mount it as a
+Secret volume in the chart. Its values are not available to Terraform's
+`secret_files` templates.
 
 
 
@@ -63,7 +119,7 @@ Available targets:
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7 |
 | <a name="requirement_google"></a> [google](#requirement\_google) | ~> 7.0 |
 | <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 7.0 |
@@ -73,7 +129,7 @@ Available targets:
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="provider_google"></a> [google](#provider\_google) | ~> 7.0 |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | ~> 3.0 |
 | <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | ~> 2.38 |
@@ -81,13 +137,13 @@ Available targets:
 ## Modules
 
 | Name | Source | Version |
-|------|--------|---------|
+| ---- | ------ | ------- |
 | <a name="module_tags"></a> [tags](#module\_tags) | cloudopsworks/tags/local | 1.0.9 |
 
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [helm_release.default](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [helm_release.repo](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubernetes_annotations.this](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/annotations) | resource |
@@ -107,7 +163,7 @@ Available targets:
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_absolute_path"></a> [absolute\_path](#input\_absolute\_path) | Absolute path of the current directory | `string` | `"."` | no |
 | <a name="input_config_map"></a> [config\_map](#input\_config\_map) | ConfigMap to be created | `any` | `{}` | no |
 | <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | Create the namespace if it does not exist | `bool` | `false` | no |
@@ -122,7 +178,7 @@ Available targets:
 | <a name="input_region"></a> [region](#input\_region) | Region location for the resources | `string` | n/a | yes |
 | <a name="input_release"></a> [release](#input\_release) | Release configuration | `any` | `{}` | no |
 | <a name="input_secret_files"></a> [secret\_files](#input\_secret\_files) | Secret files to be injected into a folder alongside with 'secrets' variable templating | `any` | `{}` | no |
-| <a name="input_secrets"></a> [secrets](#input\_secrets) | Secrets to be pulled from AWS Secrets Manager | `any` | `{}` | no |
+| <a name="input_secrets"></a> [secrets](#input\_secrets) | Google Secret Manager discovery filters or explicit External Secrets Operator references | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 | <a name="input_values_file"></a> [values\_file](#input\_values\_file) | Path to the values file | `string` | n/a | yes |
 | <a name="input_values_overrides"></a> [values\_overrides](#input\_values\_overrides) | Values to be passed to the Helm chart | `any` | `{}` | no |

@@ -10,7 +10,7 @@
 data "google_client_config" "current" {}
 
 # External Secrets will rely on External Secrets Operator installed in the cluster.
-# The access to AWS Secrets Manager is managed through the IAM role associated with the Kubernetes service account.
+# Google Secret Manager access is granted to the ESO identity, not the application.
 locals {
   external_secrets_json = flatten([
     for key, secret in local.secrets_map : [
@@ -33,11 +33,23 @@ locals {
       }
     ] if !startswith(data.google_secret_manager_secret_version.secret[key].secret_data, "{")
   ])
-  external_secrets_data = concat(local.external_secrets_json, local.external_secrets_plain)
+  external_secrets_data = concat(local.external_secrets_json, local.external_secrets_plain, [
+    for entry in try(var.secrets.external_secrets.data[*], []) : {
+      secretKey = entry.secret_key
+      remoteRef = merge(
+        { key = entry.remote_key },
+        try(entry.property, null) == null ? {} : { property = entry.property },
+        try(entry.version, null) == null ? {} : { version = entry.version },
+      )
+    } if local.external_secrets_explicit
+  ])
+  external_secrets_store_kind      = coalesce(try(var.secrets.external_secrets.store_kind, null), "SecretStore")
+  external_secrets_service_account = try(var.secrets.external_secrets.service_account_name, null)
+  external_secrets_location        = try(var.secrets.external_secrets.location, null)
 }
 
 resource "kubernetes_manifest" "external_secret_store" {
-  count = local.external_secrets_enabled && local.external_secrets_create_store && length(local.secrets_path_filter) > 0 ? 1 : 0
+  count = local.external_secrets_active && local.external_secrets_create_store ? 1 : 0
   manifest = {
     apiVersion = "external-secrets.io/v1"
     kind       = "SecretStore"
@@ -47,18 +59,25 @@ resource "kubernetes_manifest" "external_secret_store" {
     }
     spec = {
       provider = {
-        gcpsm = {
-          projectID                    = data.google_project.current.id
-          location                     = var.region
-          secretVersionSelectionPolicy = "LatestOrFetch"
-        }
+        gcpsm = merge(
+          { projectID = local.external_secrets_explicit ? trimprefix(data.google_project.current.id, "projects/") : data.google_project.current.id },
+          local.external_secrets_explicit && local.external_secrets_location != null ? { location = local.external_secrets_location } : {},
+          local.external_secrets_explicit ? {} : { location = var.region, secretVersionSelectionPolicy = "LatestOrFetch" },
+          local.external_secrets_explicit && local.external_secrets_service_account != null ? {
+            auth = {
+              workloadIdentity = {
+                serviceAccountRef = { name = local.external_secrets_service_account }
+              }
+            }
+          } : {},
+        )
       }
     }
   }
 }
 
 resource "kubernetes_manifest" "external_secret" {
-  count = local.external_secrets_enabled && length(local.secrets_path_filter) > 0 ? 1 : 0
+  count = local.external_secrets_active ? 1 : 0
   manifest = {
     apiVersion = "external-secrets.io/v1"
     kind       = "ExternalSecret"
@@ -70,8 +89,8 @@ resource "kubernetes_manifest" "external_secret" {
       refreshPolicy   = try(var.secrets.external_secrets.on_change, false) ? "OnChange" : "Periodic"
       refreshInterval = try(var.secrets.external_secrets.refresh_interval, "1h")
       secretStoreRef = {
-        kind = "SecretStore"
-        name = local.external_secrets_create_store ? kubernetes_manifest.external_secret_store[0].object.metadata.name : var.secrets.external_secrets.store_name
+        kind = local.external_secrets_explicit && !local.external_secrets_create_store ? local.external_secrets_store_kind : "SecretStore"
+        name = local.external_secrets_create_store ? kubernetes_manifest.external_secret_store[0].manifest.metadata.name : var.secrets.external_secrets.store_name
       }
       target = {
         name           = "${var.release.name}-external-secret"

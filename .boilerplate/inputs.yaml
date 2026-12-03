@@ -16,3 +16,14 @@
 
 {{- end }}
 
+# ESO example: use a preconfigured GKE store and Google Secret Manager secret names.
+# Install ESO with external-secrets.io/v1 CRDs before planning.
+# Do not combine this form with secrets_path_filter.
+# secrets:
+#   external_secrets:
+#     enabled: true
+#     store_name: shared-gcpsm
+#     store_kind: ClusterSecretStore # Optional; defaults to SecretStore.
+#     data:
+#       - secret_key: API_TOKEN
+#         remote_key: example-prod-api-token

@@ -18,7 +18,57 @@ description: |-
 #  This is an introduction.
 
 # How to use this project
-#usage: |-
+usage: |-
+  ### External Secrets Operator on GKE
+
+  Install External Secrets Operator and its `external-secrets.io/v1` CRDs before
+  planning the deployment. Configure the operator identity to read the named
+  Google Secret Manager secrets (prefer secret-level `roles/secretmanager.secretAccessor`
+  grants). The application module does not install ESO, create a Kubernetes service
+  account, create GCP secrets, or grant IAM permissions.
+
+  For new deployments, configure explicit name-based mappings. ESO reads the
+  payload at runtime; Terraform/OpenTofu only receives secret names and optional
+  metadata. Configure `secrets` in module inputs (`gcp` in Blueprint's Kubernetes
+  deployment YAML):
+
+  ```yaml
+  secrets:
+    external_secrets:
+      enabled: true
+      store_name: shared-gcpsm
+      store_kind: ClusterSecretStore # Use SecretStore (default) for a namespaced store.
+      data:
+        - secret_key: DB_PASSWORD
+          remote_key: payments-prod-database
+          property: password # Optional JSON field; omit for the entire payload.
+        - secret_key: API_TOKEN
+          remote_key: payments-prod-api-token
+          version: "7" # Optional version or alias; defaults to latest.
+  ```
+
+  Use the plain Google Secret Manager secret ID (name), not a resource path. To
+  have this module create a namespaced store instead, set `create_store: true`
+  and omit `store_name` and `store_kind`. In explicit mode, the created store uses
+  the Terraform Google provider's project and global Secret Manager by default (`location` is
+  optional for regional secrets), and ESO's controller credentials unless
+  `service_account_name` names an existing service account in the app namespace
+  configured for GKE Workload Identity. For independently configured identity or
+  cross-project access, configure a separate store and reference it by name.
+  See the [ESO Google Secret Manager setup](https://external-secrets.io/latest/provider/google-secrets-manager/).
+
+  Do not mix `external_secrets.data` with `secrets_path_filter`. Legacy
+  `secrets_path_filter` remains a list of Google Secret Manager name filters and
+  still requires Terraform to read payloads; it is not a state-safe alternative.
+  Legacy discovery retains its existing filter, generated key, and SecretStore
+  behavior. A short filter on a fully qualified Google Secret Manager name can
+  produce a generated key containing `|`, which is not a valid Kubernetes
+  Secret key. To migrate, remove the filter, set `secret_key` to a valid key your
+  workload expects, and set `remote_key` to the short Google Secret Manager name. Rotating secrets previously read by Terraform may be needed
+  because removing discovery does not purge historical state snapshots.
+  Use the synced Kubernetes Secret for environment injection or mount it as a
+  Secret volume in the chart. Its values are not available to Terraform's
+  `secret_files` templates.
 
 # Example usage
 #examples: |-

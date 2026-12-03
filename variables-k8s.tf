@@ -74,19 +74,39 @@ variable "secret_files" {
   default     = {}
 }
 
-# Documentation for the secrets variable - YAML
-# secrets:
-#   secrets_path_filter: [] List of secrets to be pulled from AWS Secrets Manager
-#   external_secrets:                 # If Enabled, secrets path filter will be used to configure the External Secrets Store for automatically fetching secrets from AWS Secrets Manager
-#     enabled: true | false                 # Optional: set this to true if you want to use the External Secrets Store, defaults to false
-#     create_store: true | false            # Optional: set this if you want to create the External Secrets Store
-#     store_name: "external-secrets-store"  # Optional: set this if you want to use an existing External Secrets Store, valid only if create_store is false
-#     refresh_interval: "1h"                # Optional: set this to change the refresh interval of the External Secrets Store
-#     on_change: true | false               # Optional: set this to true if you want to trigger the deployment on change of the secrets
 variable "secrets" {
-  description = "Secrets to be pulled from AWS Secrets Manager"
+  description = "Google Secret Manager discovery filters or explicit External Secrets Operator references"
   type        = any
   default     = {}
+
+  validation {
+    condition = !try(var.secrets.external_secrets.enabled && var.secrets.external_secrets.data != null, false) ? true : try(
+      can(var.secrets.external_secrets.data[0]) &&
+      length(try(var.secrets.secrets_path_filter, [])) == 0 &&
+      length(distinct([for entry in var.secrets.external_secrets.data : entry.secret_key])) == length(var.secrets.external_secrets.data) &&
+      alltrue([
+        for entry in var.secrets.external_secrets.data :
+        can(regex("^[a-zA-Z0-9._-]{1,253}$", entry.secret_key)) &&
+        can(regex("^[a-zA-Z0-9_-]{1,255}$", entry.remote_key)) &&
+        (try(entry.property, null) == null ? true : trimspace(entry.property) != "") &&
+        (try(entry.version, null) == null ? true : trimspace(entry.version) != "")
+      ]),
+      false
+    )
+    error_message = "secrets.external_secrets.data must be a nonempty list of unique secret_key and short Google Secret Manager remote_key mappings when enabled, without secrets_path_filter. Optional property and version must be nonempty if specified."
+  }
+
+  validation {
+    condition = !try(var.secrets.external_secrets.enabled && var.secrets.external_secrets.data != null, false) ? true : (
+      try(var.secrets.external_secrets.create_store, false) ||
+      try(
+        trimspace(var.secrets.external_secrets.store_name) != "" &&
+        contains(["SecretStore", "ClusterSecretStore"], coalesce(try(var.secrets.external_secrets.store_kind, null), "SecretStore")),
+        false
+      )
+    )
+    error_message = "When External Secrets Operator is enabled with explicit data, set create_store = true or provide an existing store_name and an optional store_kind of SecretStore or ClusterSecretStore."
+  }
 }
 
 variable "create_namespace" {
