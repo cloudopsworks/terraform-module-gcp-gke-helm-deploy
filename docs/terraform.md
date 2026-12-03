@@ -1,7 +1,7 @@
 ## Requirements
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7 |
 | <a name="requirement_google"></a> [google](#requirement\_google) | ~> 7.0 |
 | <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 7.0 |
@@ -11,7 +11,7 @@
 ## Providers
 
 | Name | Version |
-|------|---------|
+| ---- | ------- |
 | <a name="provider_google"></a> [google](#provider\_google) | ~> 7.0 |
 | <a name="provider_helm"></a> [helm](#provider\_helm) | ~> 3.0 |
 | <a name="provider_kubernetes"></a> [kubernetes](#provider\_kubernetes) | ~> 2.38 |
@@ -19,13 +19,13 @@
 ## Modules
 
 | Name | Source | Version |
-|------|--------|---------|
+| ---- | ------ | ------- |
 | <a name="module_tags"></a> [tags](#module\_tags) | cloudopsworks/tags/local | 1.0.9 |
 
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [helm_release.default](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [helm_release.repo](https://registry.terraform.io/providers/hashicorp/helm/latest/docs/resources/release) | resource |
 | [kubernetes_annotations.this](https://registry.terraform.io/providers/hashicorp/kubernetes/latest/docs/resources/annotations) | resource |
@@ -45,7 +45,7 @@
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_absolute_path"></a> [absolute\_path](#input\_absolute\_path) | Absolute path of the current directory | `string` | `"."` | no |
 | <a name="input_config_map"></a> [config\_map](#input\_config\_map) | ConfigMap to be created | `any` | `{}` | no |
 | <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | Create the namespace if it does not exist | `bool` | `false` | no |
@@ -60,7 +60,7 @@
 | <a name="input_region"></a> [region](#input\_region) | Region location for the resources | `string` | n/a | yes |
 | <a name="input_release"></a> [release](#input\_release) | Release configuration | `any` | `{}` | no |
 | <a name="input_secret_files"></a> [secret\_files](#input\_secret\_files) | Secret files to be injected into a folder alongside with 'secrets' variable templating | `any` | `{}` | no |
-| <a name="input_secrets"></a> [secrets](#input\_secrets) | Secrets to be pulled from AWS Secrets Manager | `any` | `{}` | no |
+| <a name="input_secrets"></a> [secrets](#input\_secrets) | Google Secret Manager discovery filters or explicit External Secrets Operator references | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
 | <a name="input_values_file"></a> [values\_file](#input\_values\_file) | Path to the values file | `string` | n/a | yes |
 | <a name="input_values_overrides"></a> [values\_overrides](#input\_values\_overrides) | Values to be passed to the Helm chart | `any` | `{}` | no |

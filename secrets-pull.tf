@@ -7,16 +7,8 @@
 #     Distributed Under Apache v2.0 License
 #
 
-# data "aws_secretsmanager_secrets" "secrets" {
-#   for_each = toset(local.secrets_path_filter)
-#   filter {
-#     name   = "name"
-#     values = [each.value]
-#   }
-# }
-
 data "google_secret_manager_secrets" "secrets" {
-  for_each = toset(local.secrets_path_filter)
+  for_each = local.secret_discovery_filters
   filter   = format("name:%s", each.value)
 }
 
@@ -26,8 +18,11 @@ data "google_secret_manager_secret_version" "secret" {
 }
 
 locals {
+  # Explicit ESO references provide everything needed without Terraform reading payloads.
+  secret_discovery_filters = local.external_secrets_explicit ? toset([]) : toset(local.secrets_path_filter)
+
   secrets_map_pre = merge([
-    for prefix in toset(local.secrets_path_filter) : {
+    for prefix in local.secret_discovery_filters : {
       for secret_object in data.google_secret_manager_secrets.secrets[prefix].secrets : secret_object.name => {
         secret_name  = secret_object.name
         prefix       = prefix
