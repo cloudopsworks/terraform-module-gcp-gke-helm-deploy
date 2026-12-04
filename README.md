@@ -125,6 +125,8 @@ terragrunt apply
 
 Scaffold asks for `is_hub` (default `false`) and `tags` (default `{}`); `tags` is written to `local-tags.json`.
 Append `?ref=<tag>` to the module URL to scaffold from a specific release.
+The `include "root"` path comes from scaffold's root file name (`--root-file-name`); the example below assumes
+a hierarchy rooted at `root.hcl`.
 
 ### Generated `inputs.yaml`
 
@@ -262,17 +264,17 @@ inputs = {
   namespace             = local.local_vars.namespace
   region                = local.local_vars.region
   values_file           = local.local_vars.values_file
-  absolute_path         = try(local.local_vars.absolute_path, ".")
-  config_map            = try(local.local_vars.config_map, {})
-  create_namespace      = try(local.local_vars.create_namespace, false)
+  release               = try(local.local_vars.release, {})
+  helm_repo_url         = try(local.local_vars.helm_repo_url, "")
   helm_chart_name       = try(local.local_vars.helm_chart_name, "")
   helm_chart_path       = try(local.local_vars.helm_chart_path, "")
-  helm_repo_url         = try(local.local_vars.helm_repo_url, "")
+  absolute_path         = try(local.local_vars.absolute_path, ".")
+  values_overrides      = try(local.local_vars.values_overrides, {})
+  create_namespace      = try(local.local_vars.create_namespace, false)
   namespace_annotations = try(local.local_vars.namespace_annotations, {})
-  release               = try(local.local_vars.release, {})
+  config_map            = try(local.local_vars.config_map, {})
   secret_files          = try(local.local_vars.secret_files, {})
   secrets               = try(local.local_vars.secrets, {})
-  values_overrides      = try(local.local_vars.values_overrides, {})
   extra_tags            = local.tags
 }
 ```
