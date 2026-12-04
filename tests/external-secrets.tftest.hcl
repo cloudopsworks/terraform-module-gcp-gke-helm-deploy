@@ -2,6 +2,10 @@ mock_provider "google" {
   mock_data "google_project" {
     defaults = { id = "projects/test-project" }
   }
+  # The template naming locals derive the region code from the provider's region.
+  mock_data "google_client_config" {
+    defaults = { region = "us-central1" }
+  }
   mock_data "google_secret_manager_secrets" {
     defaults = {
       # OpenTofu checks the complete Google provider object type.
