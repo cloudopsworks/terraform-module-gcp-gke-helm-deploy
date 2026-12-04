@@ -1,6 +1,14 @@
 name: Terraform GKE Helm Deploy Module
 #logo: logo/logo.jpg
 
+badges:
+  - name: Latest Release
+    image: https://img.shields.io/github/release/cloudopsworks/terraform-module-gcp-gke-helm-deploy.svg?style=for-the-badge
+    url: https://github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy/releases/latest
+  - name: Last Updated
+    image: https://img.shields.io/github/last-commit/cloudopsworks/terraform-module-gcp-gke-helm-deploy.svg?style=for-the-badge
+    url: https://github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy/commits
+
 license: "APACHE2"
 
 copyrights:
@@ -11,26 +19,247 @@ copyrights:
 github_repo: cloudopsworks/terraform-module-gcp-gke-helm-deploy
 
 description: |-
-  GCP module for deploying Helm charts and related Kubernetes resources into GKE clusters with Cloud Ops Works naming and secret-management conventions.
+  Terraform/OpenTofu module that deploys an application Helm chart into a Google Kubernetes Engine (GKE)
+  cluster, together with the Kubernetes objects it needs: an optional namespace, a ConfigMap and a Secret built
+  from local files, and environment secrets sourced from Google Secret Manager, either through
+  External Secrets Operator (ESO) or through a Terraform-managed Kubernetes Secret.
 
 # Introduction to the project
-#introduction: |-
-#  This is an introduction.
+introduction: |-
+  This module is the GKE deployment unit of the Cloud Ops Works Kubernetes blueprint. It installs one Helm
+  release per deployment and wires configuration into the chart through Helm `set` overrides, so the same chart
+  can be promoted across environments by changing only the Terragrunt `inputs.yaml`.
+
+  ### What the module manages
+
+  | Capability | Kubernetes object(s) | Enabled by |
+  |------------|----------------------|------------|
+  | Helm release from a repository (HTTPS or OCI) | `helm_release.repo` | `helm_repo_url` is set |
+  | Helm release from a local chart | `helm_release.default` | `helm_repo_url` is empty |
+  | Namespace with release labels and annotations | `Namespace` | `create_namespace: true` |
+  | Plain configuration files | `ConfigMap` `<release>-injected-cm` | `config_map.enabled: true` |
+  | Templated secret files | `Secret` `<release>-injected-secret-files` | `secret_files.enabled: true` |
+  | Environment secrets synced by ESO | `ExternalSecret` `<release>-external-secret` (and optionally `SecretStore` `<release>-external-secret-store`) | `secrets.external_secrets.enabled: true` |
+  | Environment secrets read by Terraform (legacy) | `Secret` `<release>-injected-secrets` | `secrets.secrets_path_filter` without ESO |
+
+  ### Chart value contract
+
+  The module injects the objects above into the chart through the following Helm values. A chart deployed with
+  this module must honor them (the Cloud Ops Works application charts do). Values set in `values_overrides` are
+  applied on top of the chart's values file, and the module-generated keys below win over `values_overrides` when
+  both set the same key. For OCI repositories the module does not pass a chart version, so `release.source.version`
+  and `release.version` only pin HTTPS repository charts.
+
+  | Helm value | Set when | Content |
+  |------------|----------|---------|
+  | `injectEnvFrom[0].secretRef.name` | Any secret mode is active | Name of the synced or Terraform-managed Secret |
+  | `injectedVolumes[0]` / `injectedVolumeMounts[0]` | `config_map` has `enabled` and `mount_point` | ConfigMap volume mounted at `config_map.mount_point` |
+  | `injectedVolumes[n]` / `injectedVolumeMounts[n]` | `secret_files` has `enabled` and `mount_point` | Secret volume at `secret_files.mount_point`; `n` is `1` when the ConfigMap is mounted, else `0` |
+
+  ### Secret modes
+
+  | Mode | Configure | Terraform reads payloads? | Result |
+  |------|-----------|---------------------------|--------|
+  | Explicit ESO mappings (recommended) | `secrets.external_secrets.enabled: true` plus `data` | No | `ExternalSecret` with one entry per mapping |
+  | Legacy discovery through ESO | `secrets_path_filter` plus `external_secrets.enabled: true` | Yes, to build keys | `ExternalSecret` with generated keys |
+  | Legacy direct | `secrets_path_filter` only | Yes, values are stored in state | Terraform-managed `Secret` |
+
+  ### Prerequisites
+
+  - A GKE cluster, with the `google`, `kubernetes` and `helm` providers configured by the calling Terragrunt root
+    (`root.hcl`). The module does not configure providers or backends.
+  - The Cloud Ops Works Terragrunt hierarchy: `global-inputs.yaml`, `env-inputs.yaml` (`org`),
+    `region-inputs.yaml`, `spoke-inputs.yaml` (`spoke`) and the matching `*-tags.json` files.
+  - For ESO modes, External Secrets Operator with the `external-secrets.io/v1` CRDs installed in the cluster, and an
+    ESO identity allowed to read the referenced Google Secret Manager secrets (prefer secret-level
+    `roles/secretmanager.secretAccessor` grants). The module does not install ESO, create Kubernetes or GCP service
+    accounts, create Secret Manager secrets, or grant IAM permissions.
 
 # How to use this project
 usage: |-
+  ### Scaffold a deployment with Terragrunt
+
+  Create the deployment directory first, then scaffold the module into it. Scaffold renders
+  `.boilerplate/boilerplate.yml` and writes `terragrunt.hcl`, `inputs.yaml` and `local-tags.json` into the current
+  directory.
+
+  ```sh
+  # 1. Create and enter the target deployment directory
+  mkdir -p <environment>/<region>/<spoke>/<app-name>
+  cd <environment>/<region>/<spoke>/<app-name>
+
+  # 2. Scaffold the module (do NOT use --working-dir)
+  terragrunt scaffold github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy
+
+  # 3. Edit inputs.yaml with deployment-specific values
+  #    (all keys and comments are pre-populated from .boilerplate/inputs.yaml)
+  vi inputs.yaml
+
+  # 4. Apply
+  terragrunt apply
+  ```
+
+  Scaffold asks for `is_hub` (default `false`) and `tags` (default `{}`); `tags` is written to `local-tags.json`.
+  Append `?ref=<tag>` to the module URL to scaffold from a specific release.
+  The `include "root"` path comes from scaffold's root file name (`--root-file-name`); the example below assumes
+  a hierarchy rooted at `root.hcl`.
+
+  ### Generated `inputs.yaml`
+
+  Required keys are uncommented; optional keys are commented and use the module defaults until you uncomment them.
+  `org`, `spoke_def`, `is_hub` and `extra_tags` are supplied by the Terragrunt hierarchy and are not part of this file.
+
+  ```yaml
+  ## Module configuration for terraform-module-gcp-gke-helm-deploy.
+  # This file is loaded by terragrunt.hcl as local.local_vars.
+  # Organization, spoke, hub and tag inputs come from the Terragrunt hierarchy.
+  # Uncomment the optional keys you need; keys left commented use the module defaults.
+  #
+  namespace: "apps"                       # (Required) Kubernetes namespace for the Helm release and every supporting object.
+  region: "us-central1"                   # (Required) GCP region of the GKE cluster. Used as the Secret Manager location of a SecretStore created in legacy discovery mode.
+  #
+  ## Helm release metadata. The release name also prefixes every Kubernetes object the module creates.
+  #
+  release:                                # (Required) Helm release metadata. The variable defaults to {}, but name must be set.
+    name: "my-app"                        # (Required) Helm release name, also used for app.kubernetes.io/name labels.
+    # version: "1.0.0"                    # (Optional) Application version for labels; used as the chart version when source.version is empty. Default: "".
+    # source:                             # (Optional) Repository chart source metadata. Default: {}.
+      # version: "1.2.3"                  # (Optional) Chart version for repository charts; takes precedence over release.version. Ignored for OCI repositories. Default: "".
+  #
+  ## Chart source. Set helm_repo_url and helm_chart_name to install a repository chart (HTTPS or OCI).
+  # Leave helm_repo_url empty to install a local chart from helm_chart_path,
+  # or from absolute_path/helm/charts when helm_chart_path is empty too.
+  #
+  # helm_repo_url: "oci://us-docker.pkg.dev/my-project/charts" # (Optional) Helm repository URL, HTTPS or oci://. Default: "" (local chart).
+  # helm_chart_name: "my-app"             # (Optional) Chart name in the repository; used only when helm_repo_url is set. Default: "".
+  # helm_chart_path: "./charts/my-app"    # (Optional) Local chart path used when helm_repo_url is empty. Default: "" (absolute_path/helm/charts).
+  #
+  ## Values file. Repository charts read absolute_path/values_file,
+  # while local charts read values_file exactly as given.
+  #
+  values_file: "values.yaml"              # (Required) Helm values file path.
+  # absolute_path: "."                    # (Optional) Base directory for the values file, the values/ folder and the default local chart. Default: ".".
+  #
+  ## Extra Helm values, sent as string set entries and merged with the overrides
+  # the module generates for injected environment, ConfigMap and Secret mounts.
+  # Generated keys win when the same key is set in both.
+  #
+  # values_overrides:                     # (Optional) Map of Helm value paths to string values. Default: {}.
+    # image.tag: "1.0.0"
+    # replicaCount: "2"
+  #
+  ## Namespace management. When create_namespace is false the namespace must already exist.
+  #
+  # create_namespace: false               # (Optional) Create the namespace, then label it with the release name and version. Default: false.
+  # namespace_annotations:                # (Optional) Annotations applied to the namespace when create_namespace is true. Default: {}.
+    # owner: "platform-team"
+  #
+  ## File injection. Files are read from absolute_path/values/files_path and mounted in the pod
+  # through the chart's injectedVolumes and injectedVolumeMounts values.
+  # Files named .empty or .placeholder are skipped. Keep at least one real file in each enabled folder,
+  # because the pod mount is injected even when the ConfigMap or Secret is not created.
+  # The ConfigMap takes the first volume slot when both are enabled.
+  #
+  # config_map:                           # (Optional) ConfigMap built from plain files. Default: {}.
+    # enabled: false                      # (Optional) Create the <release>-injected-cm ConfigMap. Default: false.
+    # files_path: "config"                # (Optional) Folder below absolute_path/values that holds the files. Default: "" (the values folder).
+    # mount_point: "/app/config"          # (Optional) Container mount path. With enabled: true the volume is injected even if no files exist. Default: "".
+  # secret_files:                         # (Optional) Secret built from template files rendered with values pulled by secrets.secrets_path_filter. Default: {}.
+    # enabled: false                      # (Optional) Create the <release>-injected-secret-files Secret. Default: false.
+    # files_path: "secrets"               # (Optional) Folder below absolute_path/values that holds the templates. Default: "" (the values folder).
+    # mount_point: "/app/secrets"         # (Optional) Container mount path. With enabled: true the volume is injected even if no files exist. Default: "".
+  #
+  ## Secrets injected as environment variables through the chart's injectEnvFrom value.
+  # Pick one mode, and never combine external_secrets.data with secrets_path_filter.
+  # * Explicit ESO mappings (recommended) name Google Secret Manager secrets, and Terraform never reads their payloads.
+  # * Legacy discovery reads every secret matching secrets_path_filter into Terraform state,
+  # then writes a Kubernetes Secret, or an ExternalSecret when external_secrets.enabled is true.
+  # External Secrets Operator and its external-secrets.io/v1 CRDs must be installed before planning.
+  #
+  # secrets:                              # (Optional) Secret injection settings. Default: {}.
+    # secrets_path_filter: []             # (Optional) Legacy Google Secret Manager name filters, queried as name:<filter>. Payloads land in state. Default: [].
+    # external_secrets:                   # (Optional) External Secrets Operator settings. Default: {}.
+      # enabled: true                     # (Optional) Sync secrets through ESO instead of a Terraform-managed Secret. Default: false.
+      # create_store: false               # (Optional) Create the namespaced <release>-external-secret-store SecretStore. Default: false.
+      # store_name: "shared-gcpsm"        # (Optional) Existing store name; required when create_store is false.
+      # store_kind: "ClusterSecretStore"  # (Optional) Existing store kind, SecretStore | ClusterSecretStore. Explicit mode only. Default: SecretStore.
+      # service_account_name: "eso-gsm"   # (Optional) Workload Identity service account in the namespace, used by a created store. Explicit mode only. Default: ESO controller identity.
+      # location: "us-central1"           # (Optional) Regional Secret Manager location for a created store. Explicit mode only. Default: global Secret Manager.
+      # refresh_interval: "1h"            # (Optional) ExternalSecret refresh interval for the Periodic policy. Default: "1h".
+      # on_change: false                  # (Optional) Use the OnChange refresh policy instead of Periodic. Default: false.
+      #
+      ## Explicit name-based mappings. Setting data with enabled: true selects explicit mode.
+      #
+      # data:                             # (Optional) Nonempty list of mappings with unique secret_key values. Default: unset (legacy mode).
+        # - secret_key: "DB_PASSWORD"     # (Required) Key in the synced Kubernetes Secret. Pattern: [a-zA-Z0-9._-]{1,253}.
+          # remote_key: "payments-prod-database" # (Required) Short Google Secret Manager secret ID, not a resource path. Pattern: [a-zA-Z0-9_-]{1,255}.
+          # property: "password"          # (Optional) JSON field to extract; omit to sync the whole payload.
+          # version: "7"                  # (Optional) Secret version number or alias. Default: latest.
+  ```
+
+  ### Generated `terragrunt.hcl`
+
+  Scaffold renders the following file. Required variables read `local.local_vars` directly, while optional
+  variables fall back to the module defaults through `try()`.
+
+  ```hcl
+  locals {
+    local_vars  = yamldecode(file("./inputs.yaml"))
+    spoke_vars  = yamldecode(file(find_in_parent_folders("spoke-inputs.yaml")))
+    region_vars = yamldecode(file(find_in_parent_folders("region-inputs.yaml")))
+    env_vars    = yamldecode(file(find_in_parent_folders("env-inputs.yaml")))
+    global_vars = yamldecode(file(find_in_parent_folders("global-inputs.yaml")))
+
+    local_tags  = jsondecode(file("./local-tags.json"))
+    spoke_tags  = jsondecode(file(find_in_parent_folders("spoke-tags.json")))
+    region_tags = jsondecode(file(find_in_parent_folders("region-tags.json")))
+    env_tags    = jsondecode(file(find_in_parent_folders("env-tags.json")))
+    global_tags = jsondecode(file(find_in_parent_folders("global-tags.json")))
+
+    tags = merge(
+      local.global_tags,
+      local.env_tags,
+      local.region_tags,
+      local.spoke_tags,
+      local.local_tags
+    )
+  }
+
+  include "root" {
+    path = find_in_parent_folders("root.hcl")
+  }
+
+  terraform {
+    source = "git::https://github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy.git?ref=<tag>"
+  }
+
+  inputs = {
+    is_hub                = false
+    org                   = local.env_vars.org
+    spoke_def             = local.spoke_vars.spoke
+    namespace             = local.local_vars.namespace
+    region                = local.local_vars.region
+    values_file           = local.local_vars.values_file
+    release               = try(local.local_vars.release, {})
+    helm_repo_url         = try(local.local_vars.helm_repo_url, "")
+    helm_chart_name       = try(local.local_vars.helm_chart_name, "")
+    helm_chart_path       = try(local.local_vars.helm_chart_path, "")
+    absolute_path         = try(local.local_vars.absolute_path, ".")
+    values_overrides      = try(local.local_vars.values_overrides, {})
+    create_namespace      = try(local.local_vars.create_namespace, false)
+    namespace_annotations = try(local.local_vars.namespace_annotations, {})
+    config_map            = try(local.local_vars.config_map, {})
+    secret_files          = try(local.local_vars.secret_files, {})
+    secrets               = try(local.local_vars.secrets, {})
+    extra_tags            = local.tags
+  }
+  ```
+
   ### External Secrets Operator on GKE
 
-  Install External Secrets Operator and its `external-secrets.io/v1` CRDs before
-  planning the deployment. Configure the operator identity to read the named
-  Google Secret Manager secrets (prefer secret-level `roles/secretmanager.secretAccessor`
-  grants). The application module does not install ESO, create a Kubernetes service
-  account, create GCP secrets, or grant IAM permissions.
-
-  For new deployments, configure explicit name-based mappings. ESO reads the
-  payload at runtime; Terraform/OpenTofu only receives secret names and optional
-  metadata. Configure `secrets` in module inputs (`gcp` in Blueprint's Kubernetes
-  deployment YAML):
+  For new deployments, configure explicit name-based mappings. ESO reads the payload at runtime; Terraform/OpenTofu
+  only receives secret names and optional metadata. Configure `secrets` in module inputs (`gcp` in the Blueprint
+  Kubernetes deployment YAML):
 
   ```yaml
   secrets:
@@ -47,34 +276,99 @@ usage: |-
           version: "7" # Optional version or alias; defaults to latest.
   ```
 
-  Use the plain Google Secret Manager secret ID (name), not a resource path. To
-  have this module create a namespaced store instead, set `create_store: true`
-  and omit `store_name` and `store_kind`. In explicit mode, the created store uses
-  the Terraform Google provider's project and global Secret Manager by default (`location` is
-  optional for regional secrets), and ESO's controller credentials unless
-  `service_account_name` names an existing service account in the app namespace
-  configured for GKE Workload Identity. For independently configured identity or
-  cross-project access, configure a separate store and reference it by name.
-  See the [ESO Google Secret Manager setup](https://external-secrets.io/latest/provider/google-secrets-manager/).
+  - Use the plain Google Secret Manager secret ID (name), not a `projects/.../secrets/...` resource path.
+  - To have the module create a namespaced store instead, set `create_store: true` and omit `store_name` and
+    `store_kind`. In explicit mode the created store uses the Google provider's project and global Secret Manager
+    (`location` selects a regional Secret Manager), and ESO's controller credentials unless `service_account_name`
+    names an existing service account in the app namespace configured for GKE Workload Identity.
+  - For independently managed identity or cross-project access, configure a separate store and reference it by name.
+  - See the [ESO Google Secret Manager provider](https://external-secrets.io/latest/provider/google-secrets-manager/).
 
-  Do not mix `external_secrets.data` with `secrets_path_filter`. Legacy
-  `secrets_path_filter` remains a list of Google Secret Manager name filters and
-  still requires Terraform to read payloads; it is not a state-safe alternative.
-  Legacy discovery retains its existing filter, generated key, and SecretStore
-  behavior. A short filter on a fully qualified Google Secret Manager name can
-  produce a generated key containing `|`, which is not a valid Kubernetes
-  Secret key. To migrate, remove the filter, set `secret_key` to a valid key your
-  workload expects, and set `remote_key` to the short Google Secret Manager name. Rotating secrets previously read by Terraform may be needed
-  because removing discovery does not purge historical state snapshots.
-  Use the synced Kubernetes Secret for environment injection or mount it as a
-  Secret volume in the chart. Its values are not available to Terraform's
-  `secret_files` templates.
+  ### Legacy discovery and migration
+
+  Do not mix `external_secrets.data` with `secrets_path_filter`; the module rejects that combination. Legacy
+  `secrets_path_filter` remains a list of Google Secret Manager name filters and still requires Terraform to read the
+  payloads, so it is not a state-safe alternative. Legacy discovery keeps its existing filter, generated key and
+  SecretStore behavior. A short filter on a fully qualified Google Secret Manager name can produce a generated key
+  containing `|`, which is not a valid Kubernetes Secret key.
+
+  To migrate a deployment to explicit mappings:
+
+  1. Remove `secrets_path_filter`.
+  2. Add one `data` entry per secret, with `secret_key` set to the key your workload expects and `remote_key` set to
+     the short Google Secret Manager name.
+  3. Consider rotating secrets that Terraform read before, because removing discovery does not purge historical
+     state snapshots.
+
+  Use the synced Kubernetes Secret for environment injection, or mount it as a Secret volume in the chart. Its values
+  are not available to the `secret_files` templates, which only receive values pulled by legacy discovery.
 
 # Example usage
-#examples: |-
+examples: |-
+  ### HTTPS repository chart with an ESO-synced Secret and a mounted ConfigMap
+
+  ```yaml
+  namespace: "payments"
+  region: "us-central1"
+  release:
+    name: "payments-api"
+    source:
+      version: "1.4.2"
+  helm_repo_url: "https://charts.acme.example.com"
+  helm_chart_name: "payments-api"
+  values_file: "values.yaml"
+  values_overrides:
+    image.tag: "1.4.2"
+  config_map:
+    enabled: true
+    files_path: "config"
+    mount_point: "/app/config"
+  secrets:
+    external_secrets:
+      enabled: true
+      store_name: "shared-gcpsm"
+      store_kind: "ClusterSecretStore"
+      data:
+        - secret_key: "DB_PASSWORD"
+          remote_key: "payments-prod-database"
+          property: "password"
+  ```
+
+  With `absolute_path: "."` (the default), the module reads `./values.yaml` and every file in `./values/config/`.
+  Relative paths resolve from the Terraform working directory, which Terragrunt populates with the files of the
+  deployment directory.
+
+  ### Local chart in a new namespace with a module-created SecretStore
+
+  ```yaml
+  namespace: "reports"
+  region: "europe-west1"
+  release:
+    name: "reports-worker"
+    version: "2.0.0"
+  helm_chart_path: "./helm/reports-worker"
+  values_file: "./helm/values-prod.yaml"
+  create_namespace: true
+  namespace_annotations:
+    owner: "data-team"
+  secrets:
+    external_secrets:
+      enabled: true
+      create_store: true
+      service_account_name: "reports-eso"
+      data:
+        - secret_key: "API_TOKEN"
+          remote_key: "reports-prod-api-token"
+  ```
 
 # How to get started quickly
-#quickstart: |-
+quickstart: |-
+  1. Make sure the GKE cluster, the Terragrunt hierarchy and (for ESO modes) External Secrets Operator are in place.
+  2. Create the deployment directory and run
+     `terragrunt scaffold github.com/cloudopsworks/terraform-module-gcp-gke-helm-deploy` inside it.
+  3. Set `namespace`, `region`, `release.name` and `values_file` in `inputs.yaml`, and point either `helm_repo_url` and
+     `helm_chart_name` or `helm_chart_path` at your chart.
+  4. Run `terragrunt plan`, review the Helm release and Kubernetes objects, then `terragrunt apply`.
 
 include:
   - "docs/targets.md"

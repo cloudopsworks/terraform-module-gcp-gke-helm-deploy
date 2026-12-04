@@ -46,24 +46,24 @@
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_absolute_path"></a> [absolute\_path](#input\_absolute\_path) | Absolute path of the current directory | `string` | `"."` | no |
-| <a name="input_config_map"></a> [config\_map](#input\_config\_map) | ConfigMap to be created | `any` | `{}` | no |
-| <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | Create the namespace if it does not exist | `bool` | `false` | no |
+| <a name="input_absolute_path"></a> [absolute\_path](#input\_absolute\_path) | (Optional) Base directory for the values file, the values/ folder and the default local chart. Default: ".". | `string` | `"."` | no |
+| <a name="input_config_map"></a> [config\_map](#input\_config\_map) | (Optional) ConfigMap built from plain files under absolute\_path/values and mounted in the pod. Default: {}. | `any` | `{}` | no |
+| <a name="input_create_namespace"></a> [create\_namespace](#input\_create\_namespace) | (Optional) Create the namespace, then label it with the release name and version. Default: false. | `bool` | `false` | no |
 | <a name="input_extra_tags"></a> [extra\_tags](#input\_extra\_tags) | Extra tags to add to the resources | `map(string)` | `{}` | no |
-| <a name="input_helm_chart_name"></a> [helm\_chart\_name](#input\_helm\_chart\_name) | Name of the Helm chart | `string` | `""` | no |
-| <a name="input_helm_chart_path"></a> [helm\_chart\_path](#input\_helm\_chart\_path) | Path to the Helm chart | `string` | `""` | no |
-| <a name="input_helm_repo_url"></a> [helm\_repo\_url](#input\_helm\_repo\_url) | URL of the Helm repository | `string` | `""` | no |
+| <a name="input_helm_chart_name"></a> [helm\_chart\_name](#input\_helm\_chart\_name) | (Optional) Chart name in the repository; used only when helm\_repo\_url is set. Default: "". | `string` | `""` | no |
+| <a name="input_helm_chart_path"></a> [helm\_chart\_path](#input\_helm\_chart\_path) | (Optional) Local chart path used when helm\_repo\_url is empty. Default: "" (absolute\_path/helm/charts). | `string` | `""` | no |
+| <a name="input_helm_repo_url"></a> [helm\_repo\_url](#input\_helm\_repo\_url) | (Optional) Helm repository URL (HTTPS or oci://). Empty installs a local chart. Default: "". | `string` | `""` | no |
 | <a name="input_is_hub"></a> [is\_hub](#input\_is\_hub) | Is this a hub or spoke configuration? | `bool` | `false` | no |
-| <a name="input_namespace"></a> [namespace](#input\_namespace) | Namespace for the resources | `string` | n/a | yes |
-| <a name="input_namespace_annotations"></a> [namespace\_annotations](#input\_namespace\_annotations) | Annotations for the namespace | `any` | `{}` | no |
+| <a name="input_namespace"></a> [namespace](#input\_namespace) | (Required) Kubernetes namespace for the Helm release and every supporting object. | `string` | n/a | yes |
+| <a name="input_namespace_annotations"></a> [namespace\_annotations](#input\_namespace\_annotations) | (Optional) Annotations applied to the namespace when create\_namespace is true. Default: {}. | `any` | `{}` | no |
 | <a name="input_org"></a> [org](#input\_org) | Organization details | <pre>object({<br/>    organization_name = string<br/>    organization_unit = string<br/>    environment_type  = string<br/>    environment_name  = string<br/>  })</pre> | n/a | yes |
-| <a name="input_region"></a> [region](#input\_region) | Region location for the resources | `string` | n/a | yes |
-| <a name="input_release"></a> [release](#input\_release) | Release configuration | `any` | `{}` | no |
-| <a name="input_secret_files"></a> [secret\_files](#input\_secret\_files) | Secret files to be injected into a folder alongside with 'secrets' variable templating | `any` | `{}` | no |
-| <a name="input_secrets"></a> [secrets](#input\_secrets) | Google Secret Manager discovery filters or explicit External Secrets Operator references | `any` | `{}` | no |
+| <a name="input_region"></a> [region](#input\_region) | (Required) GCP region of the GKE cluster. Used as the Secret Manager location of a SecretStore created in legacy discovery mode. | `string` | n/a | yes |
+| <a name="input_release"></a> [release](#input\_release) | (Required) Helm release metadata object; release.name must be set. Default: {}. | `any` | `{}` | no |
+| <a name="input_secret_files"></a> [secret\_files](#input\_secret\_files) | (Optional) Secret built from template files rendered with values pulled by secrets.secrets\_path\_filter, mounted in the pod. Default: {}. | `any` | `{}` | no |
+| <a name="input_secrets"></a> [secrets](#input\_secrets) | (Optional) Google Secret Manager discovery filters or explicit External Secrets Operator references. Default: {}. | `any` | `{}` | no |
 | <a name="input_spoke_def"></a> [spoke\_def](#input\_spoke\_def) | Spoke ID Number, must be a 3 digit number | `string` | `"001"` | no |
-| <a name="input_values_file"></a> [values\_file](#input\_values\_file) | Path to the values file | `string` | n/a | yes |
-| <a name="input_values_overrides"></a> [values\_overrides](#input\_values\_overrides) | Values to be passed to the Helm chart | `any` | `{}` | no |
+| <a name="input_values_file"></a> [values\_file](#input\_values\_file) | (Required) Helm values file path. Repository charts read absolute\_path/values\_file; local charts read it as given. | `string` | n/a | yes |
+| <a name="input_values_overrides"></a> [values\_overrides](#input\_values\_overrides) | (Optional) Map of Helm value paths to string values, applied as set entries. Default: {}. | `any` | `{}` | no |
 
 ## Outputs
 
