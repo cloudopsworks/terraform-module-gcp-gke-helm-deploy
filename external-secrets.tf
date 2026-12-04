@@ -7,8 +7,6 @@
 #     Distributed Under Apache v2.0 License
 #
 
-data "google_client_config" "current" {}
-
 # External Secrets will rely on External Secrets Operator installed in the cluster.
 # Google Secret Manager access is granted to the ESO identity, not the application.
 locals {
